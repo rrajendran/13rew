@@ -1,6 +1,6 @@
 {
   "name": "13rew",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A modern, native-feeling GUI for Homebrew",
   "scripts": {
     "start": "tauri dev",
