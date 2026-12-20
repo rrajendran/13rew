@@ -1,6 +1,6 @@
 [package]
 name = "rew13"
-version = "1.0.2"
+version = "1.1.0"
 description = "A modern, native-feeling GUI for Homebrew"
 authors = ["rrajendran"]
 license = "MIT"
