@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-brewfile-import"
+description = "Enables the brewfile_import command without any pre-configured scope."
+commands.allow = ["brewfile_import"]
+
+[[permission]]
+identifier = "deny-brewfile-import"
+description = "Denies the brewfile_import command without any pre-configured scope."
+commands.deny = ["brewfile_import"]

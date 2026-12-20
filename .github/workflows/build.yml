@@ -1,0 +1,48 @@
+name: Build (internal testing)
+
+# Unsigned, unreleased builds for internal testing. This workflow NEVER creates a
+# release, never uses signing secrets and cannot publish an update.
+# Production artifacts come only from release.yml (tag-triggered).
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Rust target to build
+        type: choice
+        default: universal-apple-darwin
+        options: [universal-apple-darwin, aarch64-apple-darwin, x86_64-apple-darwin]
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        default: universal-apple-darwin
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS ${{ inputs.target }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build (no updater artifacts, no signing)
+        run: npx tauri build --target ${{ inputs.target }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 13rew-${{ inputs.target }}-unsigned
+          path: |
+            src-tauri/target/${{ inputs.target }}/release/bundle/dmg/*.dmg
+            src-tauri/target/${{ inputs.target }}/release/bundle/macos/*.app
+          retention-days: 14

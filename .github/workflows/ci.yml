@@ -1,0 +1,114 @@
+name: CI
+
+# Validates pull requests and pushes to the protected branches.
+# Mark these jobs as required status checks in the branch protection rules.
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  frontend:
+    name: Frontend lint & tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Lint (syntax check of renderer scripts)
+        run: for f in src/renderer/js/*.js scripts/*.mjs; do node --check "$f"; done
+      - name: Version consistency
+        run: node scripts/check-version.mjs
+      - name: Unit tests
+        run: node --test --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=js-test-results.xml "test/*.test.js"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: js-test-results
+          path: js-test-results.xml
+
+  rust:
+    name: Rust fmt, clippy & tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Format
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Tests (unit, process runner, IPC commands)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions-rust-lang/audit@v1
+        with:
+          file: src-tauri/Cargo.lock
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
+
+  build:
+    name: Build app (debug, unsigned)
+    needs: [frontend, rust]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      # Pull-request builds have no signing key, so updater artifacts are disabled here.
+      - name: Build .app
+        run: npx tauri build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Startup smoke test (app stays alive for 8s)
+        run: |
+          REW13_DATA_DIR="$RUNNER_TEMP/rew13-data" \
+            src-tauri/target/debug/bundle/macos/13rew.app/Contents/MacOS/rew13 &
+          pid=$!
+          sleep 8
+          kill -0 "$pid" && echo "app is running" && kill "$pid"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 13rew-debug-app
+          path: src-tauri/target/debug/bundle/macos/13rew.app
+          retention-days: 7

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-brew-deps-graph"
+description = "Enables the brew_deps_graph command without any pre-configured scope."
+commands.allow = ["brew_deps_graph"]
+
+[[permission]]
+identifier = "deny-brew-deps-graph"
+description = "Denies the brew_deps_graph command without any pre-configured scope."
+commands.deny = ["brew_deps_graph"]

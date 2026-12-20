@@ -1,0 +1,54 @@
+name: Prepare release
+
+# Optional manual helper: bumps the version on a release branch and opens a PR to main.
+# After the PR is merged, tag main (`git tag vX.Y.Z && git push origin vX.Y.Z`) to publish.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New version (MAJOR.MINOR.PATCH) or patch|minor|major
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Bump version everywhere
+        id: bump
+        run: |
+          v=$(node scripts/set-version.mjs "${{ inputs.version }}")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          cargo update --manifest-path src-tauri/Cargo.toml -p rew13 --offline >/dev/null 2>&1 || cargo check --manifest-path src-tauri/Cargo.toml
+          node scripts/check-version.mjs
+      - name: Refuse an existing tag
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v${{ steps.bump.outputs.version }}" >/dev/null 2>&1; then
+            echo "::error::tag v${{ steps.bump.outputs.version }} already exists"; exit 1
+          fi
+      - name: Open release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="release/v${{ steps.bump.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json
+          git commit -m "chore(release): v${{ steps.bump.outputs.version }}"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(release): v${{ steps.bump.outputs.version }}" \
+            --body "Version bump for v${{ steps.bump.outputs.version }}. After merging, tag \`main\` with \`v${{ steps.bump.outputs.version }}\` to publish. Note: PRs opened by GITHUB_TOKEN do not trigger CI; push an empty commit or close/reopen the PR to run checks."

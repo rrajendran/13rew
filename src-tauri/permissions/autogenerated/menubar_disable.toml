@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-menubar-disable"
+description = "Enables the menubar_disable command without any pre-configured scope."
+commands.allow = ["menubar_disable"]
+
+[[permission]]
+identifier = "deny-menubar-disable"
+description = "Denies the menubar_disable command without any pre-configured scope."
+commands.deny = ["menubar_disable"]

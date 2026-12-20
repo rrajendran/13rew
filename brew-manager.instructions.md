@@ -209,7 +209,7 @@ Palette 3: "Steady Cruise" (Professional Productivity - Light Mode)Not all "driv
 - Errors should be actionable
 - Respect muscle memory
 
-## Electron Framework Notification
+## Desktop Notifications
 
 - Success Updates
 - Failure Updates
@@ -221,9 +221,9 @@ Palette 3: "Steady Cruise" (Professional Productivity - Light Mode)Not all "driv
 
 ### Stack
 
-- Electron.js
-- Node.js (main process)
-- React / Vue / Svelte (renderer)
+- Tauri 2 (Rust backend, system webview)
+- Rust (commands, services, native integration)
+- Vanilla JS renderer (no framework)
 
 ### Architecture
 

@@ -1,390 +1,88 @@
-# 13rew - Architecture Overview
+# 13rew — Architecture
 
-## System Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        13rew App                         │
-│                                                                 │
-│  ┌───────────────────────────────────────────────────────────┐ │
-│  │              Renderer Process (Chromium)                  │ │
-│  │                                                           │ │
-│  │  ┌──────────────────────────────────────────────────┐   │ │
-│  │  │           User Interface (HTML/CSS/JS)            │   │ │
-│  │  │                                                    │   │ │
-│  │  │  • index.html  - Structure                        │   │ │
-│  │  │  • main.css    - Base styles                      │   │ │
-│  │  │  • themes/     - Theme stylesheets                │   │ │
-│  │  │  • app.js      - Core logic & routing             │   │ │
-│  │  │  • views.js    - View rendering                   │   │ │
-│  │  │  • actions.js  - User action handlers             │   │ │
-│  │  └──────────────────────────────────────────────────┘   │ │
-│  │                         │                                 │ │
-│  │                         ↓                                 │ │
-│  │              window.brewAPI (IPC Bridge)                 │ │
-│  └─────────────────────────┬─────────────────────────────────┘ │
-│                            │                                   │
-│                   Context Bridge                              │
-│                            │                                   │
-│  ┌─────────────────────────┴─────────────────────────────────┐ │
-│  │              Preload Script (preload.js)                  │ │
-│  │                                                           │ │
-│  │  • Exposes safe APIs to renderer                         │ │
-│  │  • Bridges IPC communication                             │ │
-│  │  • Maintains security isolation                          │ │
-│  └─────────────────────────┬─────────────────────────────────┘ │
-│                            │                                   │
-│                     IPC Messages                              │
-│                            │                                   │
-│  ┌─────────────────────────┴─────────────────────────────────┐ │
-│  │               Main Process (Node.js)                      │ │
-│  │                                                           │ │
-│  │  main.js:                                                │ │
-│  │  • Window management                                      │ │
-│  │  • IPC handlers (brew commands)                          │ │
-│  │  • Settings storage (electron-store)                     │ │
-│  │  • Logging system                                         │ │
-│  │  • Notification system                                    │ │
-│  │                                                           │ │
-│  │  ┌──────────────────────────────────────────────────┐   │ │
-│  │  │        Electron Store (Persistent Storage)        │   │ │
-│  │  │  • Settings (brewPath, theme, etc.)              │   │ │
-│  │  │  • Logs (command history)                         │   │ │
-│  │  │  • User preferences                                │   │ │
-│  │  └──────────────────────────────────────────────────┘   │ │
-│  └─────────────────────────┬─────────────────────────────────┘ │
-│                            │                                   │
-│                      child_process.spawn()                    │
-│                            │                                   │
-└────────────────────────────┼───────────────────────────────────┘
-                             ↓
-                   ┌──────────────────┐
-                   │   Homebrew CLI   │
-                   │  (/opt/homebrew  │
-                   │  /bin/brew)      │
-                   └──────────────────┘
-                             ↓
-                   ┌──────────────────┐
-                   │  macOS System    │
-                   │  • Package files │
-                   │  • Cellar        │
-                   │  • Caskroom      │
-                   └──────────────────┘
-```
-
-## Communication Flow
-
-### 1. User Action Flow
+13rew is a macOS GUI for Homebrew built with **Tauri 2**: a vanilla-JS frontend rendered by the system
+WebKit view, and a **Rust** backend that runs `brew` and talks to the OS.
 
 ```
-User clicks "Install Package"
-    ↓
-Renderer: actions.js handleInstall()
-    ↓
-window.brewAPI.install(packageName)
-    ↓
-Preload: ipcRenderer.invoke('brew:install')
-    ↓
-Main: ipcMain.handle('brew:install')
-    ↓
-spawn('/opt/homebrew/bin/brew', ['install', packageName])
-    ↓
-Brew executes, streams output
-    ↓
-Main: collects stdout/stderr
-    ↓
-Main: logs action to electron-store
-    ↓
-Main: returns result to renderer
-    ↓
-Renderer: updates UI, shows notification
+┌──────────────────────────── Webview (src/renderer) ────────────────────────────┐
+│  index.html · views.js · actions.js · app.js · update-ui.js · themes (CSS)      │
+│  window.brewAPI / window.brewV2   ← js/tauri-bridge.js (invoke + event.listen) │
+└───────────────┬───────────────────────────────────────▲────────────────────────┘
+        commands (invoke, ACL-checked)            events (emit)
+┌───────────────▼───────────────────────────────────────┴────────────────────────┐
+│ Rust backend (src-tauri/src)                                                    │
+│  commands/   thin typed IPC layer: brew.rs · settings.rs · system.rs            │
+│  services/   brew (runner, parsers, ops) · brewfile · cache · store ·           │
+│              updater · validate                                                 │
+│  platform/   tray (menubar) · window lifecycle · notifications                  │
+│  models/ errors/ state.rs                                                       │
+└───────────────┬─────────────────────────────────────────────────────────────────┘
+                │ tokio::process (no shell)            │ JSON file
+                ▼                                      ▼
+            /opt/homebrew/bin/brew          ~/Library/Application Support/13rew/config.json
 ```
 
-### 2. Data Flow
+## Responsibilities
 
-```
-                    ┌─────────────┐
-                    │   Renderer  │
-                    │   (UI)      │
-                    └──────┬──────┘
-                           │
-                    Request via IPC
-                           │
-                    ┌──────┴──────┐
-                    │   Preload   │
-                    │  (Bridge)   │
-                    └──────┬──────┘
-                           │
-                    Validated Request
-                           │
-                    ┌──────┴──────┐
-                    │    Main     │
-                    │  (Node.js)  │
-                    └──────┬──────┘
-                           │
-                    ┌──────┴──────┐
-                    │   Homebrew  │
-                    │    CLI      │
-                    └──────┬──────┘
-                           │
-                        Result
-                           │
-                    (Reverse flow back to Renderer)
-```
+**Frontend** — UI rendering, view state (`window.state`), user interaction, presentation. It never
+touches the OS directly; everything goes through `tauri-bridge.js`, which preserves the API the app
+has always used (`brewAPI.install(name, isCask)`, `onUpgradeProgress(cb)`, …).
 
-## Security Model
+**Backend** — everything with side effects: running brew, settings and action log, tray/menubar,
+notifications, launch-at-login, application updates.
 
-```
-┌─────────────────────────────────────────┐
-│      Renderer Process (Sandboxed)      │
-│                                         │
-│  • No direct Node.js access            │
-│  • No file system access               │
-│  • No child process spawning           │
-│  • Context isolation enabled           │
-│                                         │
-│  Can ONLY access:                       │
-│    window.brewAPI (whitelisted)        │
-└─────────────────┬───────────────────────┘
-                  │
-          Context Bridge
-          (One-way API exposure)
-                  │
-┌─────────────────┴───────────────────────┐
-│           Preload Script                │
-│                                         │
-│  • Runs in privileged context          │
-│  • Exposes ONLY safe APIs              │
-│  • Validates all requests              │
-└─────────────────┬───────────────────────┘
-                  │
-            IPC Channel
-                  │
-┌─────────────────┴───────────────────────┐
-│        Main Process (Full Access)       │
-│                                         │
-│  • Can execute brew commands           │
-│  • Can access file system              │
-│  • Validates all commands              │
-│  • Never requests sudo                 │
-└─────────────────────────────────────────┘
-```
+## IPC
 
-## Component Responsibilities
+- **Commands** (`#[tauri::command]`, async, typed): see [docs/migration/api-mapping.md](docs/migration/api-mapping.md).
+  Registered in `lib.rs` (`generate_handler!`), listed in `build.rs` (`COMMANDS`) and granted in
+  `capabilities/default.json`. A test fails if the three lists disagree.
+- **Events** (backend → UI): `brew:progress`, `brew:upgrade:progress`, `brew:upgrade:current`,
+  `brew:outdated:list`, `update:*`.
+- **Errors**: brew commands reject with `{success:false, output, error, code}` (`errors::BrewFailure`);
+  service-style commands resolve with `{success:false, error}`.
 
-### Renderer Process (src/renderer/)
+## Security model
 
-**index.html**
-- Defines app structure
-- Titlebar with sidebar toggle
-- Sidebar navigation
-- Main content area
+| Layer | Control |
+|---|---|
+| Permissions | App-command ACL; capability grants core events/dragging + the app's own commands only. No `fs`, `shell`, `http` or plugin permissions reach the UI |
+| Process execution | `tokio::process::Command` with an argument vector — no shell, stdin closed, `kill_on_drop` |
+| Input | `services/validate.rs`: package names (`[A-Za-z0-9@+._/-]`, no leading `-`, no `..`), search queries, allow-listed `brew_execute` subcommands/flags |
+| Settings | Key charset/length, 64 KB value cap, `logs` app-managed, `brewPath` must be an absolute path ending in `/brew` |
+| Web content | CSP: `default-src 'self'`, scripts/styles from the app only (`'unsafe-inline'` still needed for inline handlers — tracked follow-up), no remote hosts; d3 is vendored |
+| External links | `open_external`: http(s) only |
+| Updates | HTTPS endpoint, minisign signature verified against the embedded public key before install |
 
-**main.css**
-- Base styles
-- Layout system
-- Component styles
-- Responsive utilities
+## State
 
-**themes/*.css**
-- CSS custom properties (variables)
-- Theme-specific colors
-- Three themes: Night Drive, Overdrive, Steady Cruise
+- **Renderer**: `window.state` (view, settings snapshot, sidebar), update state in `update-ui.js`.
+- **Persistent**: flat JSON `config.json` (settings, `logs` ≤ 100 entries, `lastUpdate`, …), written atomically
+  (`services/store.rs`). Same file/keys as the former Electron build, so upgrades keep user data.
+- **In-memory**: TTL/LRU cache of brew results (≤ 100 entries, per-call TTL, cleared after mutating
+  operations), tray counters, pending (downloaded) update.
 
-**app.js**
-- App initialization
-- State management
-- Routing system
-- Sidebar toggle logic
-- Theme switching
-- View loading orchestration
+## Lifecycle (macOS)
 
-**views.js**
-- Dashboard rendering
-- Installed packages view
-- Outdated packages view
-- Install/discover view
-- Logs view
-- Settings view
-- Search functionality
+- Closing the last window keeps the app running (menu-bar item stays); dock click re-opens the window.
+- **Background Mode** (`menubarOnly`): `ActivationPolicy::Accessory` (no Dock icon), no window until
+  *Open 13rew*; the window is created on demand and looked up fresh each time.
+- Tray menu: Open, Brew Update, Upgrade All, Outdated (n), Background Mode, Launch at Login, Quit.
+  Counts refresh every 5 minutes.
+- Launch at login uses a LaunchAgent (autostart plugin).
 
-**actions.js**
-- User action handlers
-- Modal dialogs
-- API calls via window.brewAPI
-- Error handling
-- Success notifications
+## Updates
 
-### Preload Script (src/main/preload.js)
+`tauri-plugin-updater` → `https://github.com/rrajendran/13rew/releases/latest/download/latest.json`.
+Check 5 s after launch and every 6 h (setting `appUpdateCheck`); download with progress; verify; the user
+chooses *Install & Restart*. Details and recovery: [docs/RELEASING.md](docs/RELEASING.md).
 
-**Exposed APIs:**
-```javascript
-window.brewAPI = {
-  // Brew operations
-  execute(command, args)
-  getInfo()
-  getInstalled(type)
-  getOutdated()
-  search(query)
-  getPackageInfo(packageName)
-  install(packageName, isCask)
-  uninstall(packageName)
-  upgrade(packageName)
-  update()
-  getLogs()
-  
-  // Progress updates
-  onProgress(callback)
-  
-  // Settings
-  settings.get(key)
-  settings.set(key, value)
-  settings.getAll()
-  
-  // Notifications
-  notification.send(title, body)
-}
-```
+## Build & tests
 
-### Main Process (src/main/main.js)
+- `npm run dev` / `npm run build` (Tauri CLI). Universal macOS app in CI; DMG + updater bundle + `latest.json` on release.
+- `npm test`: JS (bridge, update UI, repo invariants, release verification) and Rust (unit tests,
+  process runner against a fake `brew`, IPC command tests through Tauri's mock runtime).
 
-**Window Management:**
-- Create BrowserWindow
-- Configure titlebar style
-- Handle window lifecycle
-- DevTools in dev mode
+## Extension points
 
-**IPC Handlers:**
-- `brew:execute` - Execute any brew command
-- `brew:info` - Get Homebrew system info
-- `brew:installed` - List installed packages
-- `brew:outdated` - List outdated packages
-- `brew:search` - Search packages
-- `brew:package-info` - Get package details
-- `brew:install` - Install package
-- `brew:uninstall` - Uninstall package
-- `brew:upgrade` - Upgrade packages
-- `brew:update` - Update Homebrew
-- `brew:logs` - Get command history
-- `settings:get/set/getAll` - Manage settings
-- `notification:send` - Send system notification
-
-**Helper Functions:**
-- `executeBrewCommand()` - Spawn brew process
-- `logAction()` - Log operations to store
-- `sendNotification()` - Native notifications
-
-## State Management
-
-### Client State (Renderer)
-```javascript
-state = {
-  currentView: 'dashboard',
-  sidebarCollapsed: false,
-  settings: {...},
-  brewInfo: {...},
-  loading: false
-}
-```
-
-### Persistent State (Main - Electron Store)
-```javascript
-{
-  brewPath: '/opt/homebrew/bin/brew',
-  autoUpdate: false,
-  notifications: true,
-  theme: 'night-drive',
-  safeMode: true,
-  sidebarCollapsed: false,
-  lastUpdate: '2025-01-23T00:00:00.000Z',
-  logs: [
-    {
-      timestamp: '...',
-      action: 'install',
-      target: 'wget',
-      success: true,
-      error: null
-    }
-  ]
-}
-```
-
-## Build & Distribution
-
-```
-Source Code
-    ↓
-electron-builder
-    ↓
-┌───────────────────────┐
-│  Packaged App         │
-│  • Bundled resources  │
-│  • Code signed        │
-│  • Notarized          │
-└───────────────────────┘
-    ↓
-┌───────────────────────┐
-│  DMG Installer        │
-│  • Drag to Apps       │
-│  • macOS native       │
-│  • Gatekeeper ready   │
-└───────────────────────┘
-```
-
-## Performance Optimizations
-
-1. **Lazy Loading**: Views render on-demand
-2. **Streaming Output**: Real-time brew output
-3. **Debounced Search**: 500ms delay before search
-4. **Limited Results**: Max 50 search results displayed
-5. **Capped Logs**: Only 100 most recent logs stored
-6. **Non-blocking**: All brew operations async
-7. **Minimal Dependencies**: Only essential packages
-
-## Error Handling
-
-```
-Error occurs in brew command
-    ↓
-Main process catches error
-    ↓
-Logs to electron-store
-    ↓
-Returns error to renderer
-    ↓
-Renderer displays modal
-    ↓
-User can view error details
-```
-
-## Extension Points
-
-**Adding New Commands:**
-1. Add IPC handler in main.js
-2. Expose via preload.js
-3. Call from renderer
-
-**Adding New Views:**
-1. Create render function in views.js
-2. Add route in app.js
-3. Add nav item in index.html
-
-**Adding New Themes:**
-1. Create CSS file in themes/
-2. Add to Settings dropdown
-3. Update theme switcher
-
-**Adding New Settings:**
-1. Add to Settings view UI
-2. Save via settings.set()
-3. Read via settings.get()
-4. Use in main or renderer logic
-
----
-
-This architecture ensures:
-- **Security**: Sandboxed renderer, no direct system access
-- **Performance**: Async operations, streaming output
-- **Maintainability**: Clear separation of concerns
-- **Extensibility**: Easy to add features
-- **User Experience**: Native macOS feel, responsive UI
+Add a command: implement in `commands/`, register in `lib.rs` + `build.rs`, grant in the capability,
+expose in `tauri-bridge.js`, add an IPC test in `src-tauri/tests/ipc.rs`.

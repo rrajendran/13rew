@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-brew-execute"
+description = "Enables the brew_execute command without any pre-configured scope."
+commands.allow = ["brew_execute"]
+
+[[permission]]
+identifier = "deny-brew-execute"
+description = "Denies the brew_execute command without any pre-configured scope."
+commands.deny = ["brew_execute"]

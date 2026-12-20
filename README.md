@@ -3,8 +3,8 @@
 A modern, native-feeling GUI for Homebrew — fast, safe, and developer-friendly.
 
 ![macOS](https://img.shields.io/badge/macOS-12%2B-blue)
-![Node.js](https://img.shields.io/badge/Node.js-18%2B-green)
-![Electron](https://img.shields.io/badge/Electron-28-blue)
+![Tauri](https://img.shields.io/badge/Tauri-2-orange)
+![Rust](https://img.shields.io/badge/Rust-1.90%2B-red)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## ✨ Features
@@ -24,8 +24,9 @@ A modern, native-feeling GUI for Homebrew — fast, safe, and developer-friendly
 ### Prerequisites
 
 - macOS 12 (Monterey) or later
-- Node.js 18+
 - Homebrew installed
+
+To **build from source** you also need Node.js 22+, Rust (stable, 1.90+) and the Xcode Command Line Tools.
 
 ### Installation
 
@@ -36,12 +37,11 @@ cd 13rew
 # Install dependencies
 npm install
 
-# Run in development mode
+# Run in development mode (hot reload is not needed: the UI is plain files)
 npm run dev
-
-# Or run in production mode
-npm start
 ```
+
+Tip: `REW13_DATA_DIR=/tmp/13rew-dev npm run dev` runs a debug build against throwaway settings.
 
 ### Build for Distribution
 
@@ -49,7 +49,8 @@ npm start
 npm run build
 ```
 
-Creates a DMG file in the `dist/` folder.
+Creates the app and a DMG in `src-tauri/target/release/bundle/` (≈ 6 MB). Releases are built, signed and
+published by GitHub Actions — see [docs/RELEASING.md](docs/RELEASING.md).
 
 ## 🎨 Themes
 
@@ -68,11 +69,10 @@ Professional light mode for productivity. Clear, calm, and focused.
 
 ## 📖 Documentation
 
-- **[Getting Started](GETTING_STARTED.md)** - Setup, first launch, and basic usage
-- **[Development Guide](DEVELOPMENT.md)** - Contributing and customization
-- **[Architecture](ARCHITECTURE.md)** - Technical architecture and design
-- **[Quick Reference](QUICK_REFERENCE.md)** - Commands and common tasks
-- **[Design Spec](13rew.instructions.md)** - Original product specification
+- **[Architecture](ARCHITECTURE.md)** - How the app is built (Tauri, Rust backend, IPC, security)
+- **[Contributing](CONTRIBUTING.md)** - Setup, tests, Git workflow
+- **[Releasing](docs/RELEASING.md)** - Release process, secrets, auto-update, recovery
+- **[Electron → Tauri migration](docs/migration/)** - Assessment, API mapping, report
 
 ## 🎯 Key Features Explained
 
@@ -95,19 +95,20 @@ Configure Homebrew path, enable auto-updates, toggle notifications, choose theme
 
 ## 🏗️ Tech Stack
 
-- **Electron.js** - Desktop app framework
-- **Node.js** - Main process and system access
+- **Tauri 2** - Desktop app framework (system WebKit, no bundled browser)
+- **Rust** - Backend: runs `brew`, settings, tray, updates
 - **Vanilla JavaScript** - No framework overhead
-- **Electron Store** - Settings persistence
+- **JSON settings file** - `~/Library/Application Support/13rew/config.json`
 - **Native macOS styling** - Feels like a native app
 
 ## 🔒 Security
 
-- Context isolation enabled
-- No Node.js access in renderer
+- The UI can only call a fixed list of app commands (Tauri capabilities); no file-system or shell access from the UI
+- `brew` is spawned directly (never through a shell); package names and arguments are validated
+- Strict content-security policy, no remote scripts
+- Update bundles are signed; unsigned or tampered updates are rejected
 - No password prompts or storage
 - User confirmation for destructive actions
-- Sandboxed renderer process
 
 ## 🎯 Target Users
 
@@ -117,17 +118,15 @@ Configure Homebrew path, enable auto-updates, toggle notifications, choose theme
 
 ## 📦 Building & Distribution
 
-The app can be packaged as a DMG for distribution:
+Push a version tag and GitHub Actions builds a universal (Apple Silicon + Intel) app, signs the update
+bundle, and publishes a GitHub Release. Installed apps update themselves (Settings → About).
+Code signing / notarization are optional and enabled by adding Apple secrets.
 
-1. **Build**: `npm run build`
-2. **Code Sign**: Add Developer ID certificate (optional)
-3. **Notarize**: Submit to Apple for Gatekeeper (optional)
-
-See [Getting Started](GETTING_STARTED.md) for detailed instructions.
+See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## 🐛 Troubleshooting
 
-### Error: spawn /opt/homebrew/bin/brew ENOENT
+### "Homebrew not found at: …"
 
 This means Homebrew is not found at the expected location. The app now auto-detects brew on startup!
 
@@ -153,18 +152,20 @@ Update the brew path in Settings:
 - Intel Mac: `/usr/local/bin/brew`
 - Run `which brew` to find your exact path
 
-### npm install fails?
-Delete `node_modules` and try again:
+### Build from source fails?
+Check the toolchain:
 ```bash
-rm -rf node_modules
-npm install
+rustc --version   # 1.90+
+node --version    # 22+
+xcode-select -p   # Command Line Tools installed
 ```
 
-### App won't launch?
-Check Node.js version:
-```bash
-node --version  # Should be v18+
-```
+### App opens only in the menu bar?
+"Background Mode" is on. Use the tray menu → **Open 13rew**, or turn Background Mode off there.
+
+### Update failed?
+Download the previous or latest installer from the [Releases](https://github.com/rrajendran/13rew/releases) page — your settings are kept.
+See the recovery steps in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## 🤝 Contributing
 
@@ -176,7 +177,7 @@ Contributions are welcome! Please:
 4. Test thoroughly
 5. Submit a pull request
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for technical details.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and the Git workflow, and [ARCHITECTURE.md](ARCHITECTURE.md) for design.
 
 ## 📝 License
 
@@ -184,14 +185,13 @@ MIT License - see package.json for details
 
 ## 🎉 Acknowledgments
 
-- Built with [Electron](https://www.electronjs.org/)
+- Built with [Tauri](https://tauri.app/)
 - Inspired by macOS native utilities
 - Powered by [Homebrew](https://brew.sh/)
 
 ---
 
-**Status:** MVP Ready  
-**Version:** 0.1.0  
+**Version:** see [Releases](https://github.com/rrajendran/13rew/releases)  
 **Platform:** macOS 12+
 
 Made with ☕️ for the developer community

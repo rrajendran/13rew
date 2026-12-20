@@ -48,37 +48,11 @@ async function init() {
   console.log('13rew initialized');
 }
 
-// Setup update event listeners
+// Application updates: state + UI live in update-ui.js. The backend already
+// raises native notifications for available/ready updates, so the renderer
+// does not send duplicates.
 function setupUpdateListeners() {
-  if (!window.brewAPI.appUpdate || !window.brewAPI.appUpdate.onAvailable) return;
-  
-  // Listen for checking event
-  if (window.brewAPI.appUpdate.onChecking) {
-    window.brewAPI.appUpdate.onChecking(() => {
-      console.log('[INFO] Updater: Checking for updates from GitHub...');
-    });
-  }
-  
-  // Listen for update events
-  window.brewAPI.appUpdate.onAvailable((data) => {
-    console.log('[INFO] Update available:', data.version);
-    showNotification('Update Available', `Version ${data.version} is downloading...`, 'info');
-  });
-  
-  window.brewAPI.appUpdate.onNotAvailable((data) => {
-    console.log('[INFO] No update available. Current:', data.version);
-    showNotification('No Updates', 'You are running the latest version', 'success');
-  });
-  
-  window.brewAPI.appUpdate.onDownloaded((data) => {
-    console.log('[INFO] Update downloaded:', data.version);
-    showNotification('Update Ready', `Version ${data.version} ready to install. Restart to update.`, 'success');
-  });
-  
-  window.brewAPI.appUpdate.onError((data) => {
-    console.error('[ERROR] Update error:', data.message);
-    showNotification('Update Error', data.message || 'Failed to check for updates', 'error');
-  });
+  if (window.updateUI) window.updateUI.init();
 }
 
 // Setup event listeners

@@ -1,8 +1,8 @@
 // Action handlers
 
 // Update brew
-async function handleUpdate() {
-  const confirmed = await showModal('Confirm Update', '<p>Update Homebrew metadata? This will run: brew update</p>', {
+async function handleUpdate(skipConfirm = false) {
+  const confirmed = skipConfirm || await showModal('Confirm Update', '<p>Update Homebrew metadata? This will run: brew update</p>', {
     buttons: [
       { label: 'Cancel', value: false, class: 'btn-secondary' },
       { label: 'OK', value: true, class: 'btn-primary' }
@@ -11,13 +11,12 @@ async function handleUpdate() {
   if (!confirmed) return;
   
   try {
-    showModal('Updating Brew', 'Updating Homebrew metadata...', { loading: true });
+    showModal('Updating Brew', 'Updating Homebrew metadata...', { loading: true, persistent: true });
     await window.brewAPI.update();
-    closeModal();
+    finishProgressModal('Update Complete', '✓ Homebrew updated successfully. You can close this window.');
     window.app.showNotification('Success', 'Homebrew updated successfully', 'success');
     await window.app.loadView('dashboard');
   } catch (error) {
-    closeModal();
     // Format error for display: prefer message/error/output, fallback to JSON
     const formatErrorForModal = (err) => {
       if (!err) return 'Unknown error';
@@ -32,7 +31,34 @@ async function handleUpdate() {
       .replace(/>/g, '&gt;');
 
     const errText = formatErrorForModal(error);
-    showModal('Update Failed', `<pre class="terminal-output">${escapeHtml(errText)}</pre>`);
+
+    // Stale taps: brew says "Run `brew untap user/repo` to remove it."
+    const staleTaps = [...new Set(
+      [...errText.matchAll(/brew untap ([\w.-]+\/[\w.-]+)/g)].map(m => m[1])
+    )];
+    if (staleTaps.length > 0) {
+      const list = staleTaps.map(t => `<li><code>${escapeHtml(t)}</code></li>`).join('');
+      const remove = await showModal('Update Failed: Missing Tap',
+        `<p>These taps no longer exist and make <code>brew update</code> fail:</p><ul>${list}</ul>` +
+        `<p>Remove them with <code>brew untap</code> and run the update again? ` +
+        `Packages installed from them stay installed but will no longer receive updates.</p>`, {
+        buttons: [
+          { label: 'Keep Taps', value: false, class: 'btn-secondary' },
+          { label: 'Remove & Retry', value: true, class: 'btn-primary' }
+        ]
+      });
+      if (remove) {
+        try {
+          for (const tap of staleTaps) await window.brewAPI.untap(tap);
+        } catch (e) {
+          showModal('Untap Failed', `<pre class="terminal-output">${escapeHtml(formatErrorForModal(e))}</pre>`);
+          return;
+        }
+        return handleUpdate(true);
+      }
+      return;
+    }
+    showModal('Update Failed', `<pre class="terminal-output">${escapeHtml(errText)}</pre>`, { persistent: false });
   }
 }
 
@@ -95,7 +121,7 @@ async function handleUpgradeAll() {
     <div style="margin-bottom:12px;"><progress id="upgrade-progress" value="0" max="100" style="width:100%"></progress></div>
     <pre id="upgrade-log" class="terminal-output" style="max-height:240px; overflow:auto;"></pre>
   `;
-  showModal('Upgrading Packages', content);
+  showModal('Upgrading Packages', content, { persistent: true });
 
   // Upgrade packages one by one
   for (let i = 0; i < outdatedPackages.length; i++) {
@@ -250,7 +276,7 @@ async function handleUpgrade(packageName) {
       <div style="margin-bottom:12px;"><progress id="upgrade-progress" value="0" max="100" style="width:100%"></progress></div>
       <pre id="upgrade-log" class="terminal-output" style="max-height:240px; overflow:auto;"></pre>
     `;
-    showModal(`Upgrading ${packageName}`, content);
+    showModal(`Upgrading ${packageName}`, content, { persistent: true });
 
     let currentPkgName = null;
     const unsubProgress = window.brewAPI.onUpgradeProgress((data) => {
@@ -317,15 +343,14 @@ async function handleUpgrade(packageName) {
     try { if (typeof unsubProgress === 'function') unsubProgress(); } catch (e) {}
     try { if (typeof unsubCurrent === 'function') unsubCurrent(); } catch (e) {}
 
-    closeModal();
+    finishProgressModal(`Upgrade Complete`, `✓ ${packageName} upgraded successfully. You can close this window.`);
     window.app.showNotification('Success', `${packageName} upgraded successfully`, 'success');
     await window.app.loadView('outdated');
   } catch (error) {
     try { const unsubProgress = window.brewAPI.onUpgradeProgress(() => {}); if (typeof unsubProgress === 'function') unsubProgress(); } catch (e) {}
     try { const unsubCurrent = window.brewAPI.onUpgradeCurrent(() => {}); if (typeof unsubCurrent === 'function') unsubCurrent(); } catch (e) {}
-    closeModal();
     const errorMessage = error.message || error.error || error.output || (typeof error === 'string' ? error : JSON.stringify(error, null, 2));
-    await handleUpgradeErrorModal(errorMessage);
+    finishProgressModal('Upgrade Failed', '✗ ' + String(errorMessage).split('\n')[0].replace(/</g, '&lt;') + ' — you can close this window.', { error: true });
   }
 }
 
@@ -433,7 +458,7 @@ async function handleShowServiceDetail(name) {
       ${service.plist ? `<div style="margin-bottom:12px;"><strong>Plist:</strong><br><pre class="terminal-output">${escapeHtml(service.plist)}</pre></div>` : ''}
       ${pkgInfo ? `
         <div style="margin-bottom:12px;"><strong>Description:</strong><br>${escapeHtml(pkgInfo.desc || 'N/A')}</div>
-        <div style="margin-bottom:12px;"><strong>Homepage:</strong><br><a href="${pkgInfo.homepage || '#'}" onclick="event.preventDefault(); window.open('${pkgInfo.homepage || '#'}');">${pkgInfo.homepage || 'N/A'}</a></div>
+        <div style="margin-bottom:12px;"><strong>Homepage:</strong><br><a href="${pkgInfo.homepage || '#'}">${pkgInfo.homepage || 'N/A'}</a></div>
       ` : ''}
     `;
 
@@ -950,15 +975,6 @@ async function handleUpgradeErrorModal(errorMessage) {
       if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(cmd);
         await showModal('Copied', `<p>Command copied to clipboard:</p><pre>${cmd}</pre>`);
-      } else if (window.require) {
-        // Fallback to Electron clipboard if available
-        try {
-          const { clipboard } = window.require('electron');
-          clipboard.writeText(cmd);
-          await showModal('Copied', `<p>Command copied to clipboard:</p><pre>${cmd}</pre>`);
-        } catch (e) {
-          await showModal('Copy Failed', `<p>Could not copy command. Please copy manually:</p><pre>${cmd}</pre>`);
-        }
       } else {
         await showModal('Copy Unavailable', `<p>Copy is not available. Please copy manually:</p><pre>${cmd}</pre>`);
       }
@@ -999,13 +1015,38 @@ async function handleSettingChange(key, value) {
   }
 }
 
+// Turn a persistent progress modal into a "finished" modal that stays until the user closes it.
+function finishProgressModal(title, statusHtml, { error = false } = {}) {
+  const overlay = document.getElementById('modal-overlay');
+  if (!overlay) return showModal(title, statusHtml);
+  const t = overlay.querySelector('.modal-title');
+  if (t) t.textContent = title;
+  const content = overlay.querySelector('.modal-content');
+  if (content) {
+    const loader = content.querySelector('.loading');
+    if (loader) loader.remove();
+    const note = document.createElement('div');
+    note.style.cssText = 'margin-top:12px;font-weight:600;' + (error ? 'color:#e74c3c;' : '');
+    note.innerHTML = statusHtml;
+    content.appendChild(note);
+    content.scrollTop = content.scrollHeight;
+  }
+  const actions = overlay.querySelector('.modal-actions');
+  if (actions) {
+    actions.innerHTML = '<button class="btn btn-primary" id="modal-btn-close">Close</button>';
+    document.getElementById('modal-btn-close').onclick = () => closeModal();
+  }
+  return null;
+}
+window.finishProgressModal = finishProgressModal;
+
 // Modal utilities
 // Cache for reducing querySelector overhead
 window._lastModalOverlay = window._lastModalOverlay || null;
 
 function showModal(title, content, options = {}) {
   return new Promise((resolve) => {
-    const { loading = false, buttons = null } = options;
+    const { loading = false, buttons = null, persistent = false } = options;
 
     // Reuse cached reference if possible
     let existingModal = window._lastModalOverlay;
@@ -1025,7 +1066,7 @@ function showModal(title, content, options = {}) {
         `<button class="btn ${btn.class || 'btn-secondary'}" id="modal-btn-${index}">${btn.label}</button>`
       );
       modalButtons = buttonStrings.join('');
-    } else if (!loading) {
+    } else if (!loading && !persistent) {
       modalButtons = `<button class="btn btn-secondary" id="modal-btn-close">Close</button>`;
     }
     
@@ -1063,7 +1104,7 @@ function showModal(title, content, options = {}) {
         const btnEl = document.getElementById(`modal-btn-${index}`);
         if (btnEl) btnEl.onclick = () => closeModalAndResolve(btn.value);
       });
-    } else if (!loading) {
+    } else if (!loading && !persistent) {
       const closeBtn = document.getElementById('modal-btn-close');
       if (closeBtn) closeBtn.onclick = () => closeModalAndResolve('close');
     }
@@ -1071,7 +1112,7 @@ function showModal(title, content, options = {}) {
     const overlay = document.getElementById('modal-overlay');
     if (overlay) {
       overlay.onclick = (e) => {
-        if (e.target.id === 'modal-overlay' && !loading) {
+        if (e.target.id === 'modal-overlay' && !loading && !persistent) {
           closeModalAndResolve('close');
         }
       };
@@ -1101,6 +1142,8 @@ window.handleUninstall = handleUninstall;
 window.handlePackageInfo = handlePackageInfo;
 window.handleSearch = handleSearch;
 window.handleInstall = handleInstall;
+window.showLogErrorFrom = (el) => showLogError(el.dataset.error || '');
+window.handleGraphKeydown = (event) => { if (event.key === 'Enter') handleGenerateGraph(); };
 window.showLogError = showLogError;
 window.handleThemeChange = handleThemeChange;
 window.handleSettingChange = handleSettingChange;

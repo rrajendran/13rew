@@ -1,0 +1,42 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Least-privilege permissions for the main window: core events/dragging plus the app's own commands. No fs, shell or plugin access.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "allow-brew-execute",
+    "allow-brew-info",
+    "allow-brew-installed",
+    "allow-brew-outdated",
+    "allow-brew-search",
+    "allow-brew-package-info",
+    "allow-brew-install",
+    "allow-brew-uninstall",
+    "allow-brew-upgrade",
+    "allow-brew-update",
+    "allow-brew-untap",
+    "allow-brew-logs",
+    "allow-brew-leaves",
+    "allow-brew-services-list",
+    "allow-brew-services-action",
+    "allow-brew-deps-tree",
+    "allow-brew-deps-graph",
+    "allow-brewfile-export",
+    "allow-brewfile-import",
+    "allow-settings-get",
+    "allow-settings-set",
+    "allow-settings-get-all",
+    "allow-notification-send",
+    "allow-update-check",
+    "allow-update-install",
+    "allow-app-info",
+    "allow-menubar-enable",
+    "allow-menubar-disable",
+    "allow-open-external"
+  ]
+}

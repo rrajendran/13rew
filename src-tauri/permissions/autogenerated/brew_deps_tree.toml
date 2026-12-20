@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-brew-deps-tree"
+description = "Enables the brew_deps_tree command without any pre-configured scope."
+commands.allow = ["brew_deps_tree"]
+
+[[permission]]
+identifier = "deny-brew-deps-tree"
+description = "Denies the brew_deps_tree command without any pre-configured scope."
+commands.deny = ["brew_deps_tree"]

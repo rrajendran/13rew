@@ -308,7 +308,7 @@ async function renderDeps() {
     <div class="card">
       <div style="margin-bottom:12px;">
         <label style="display:block; margin-bottom:8px; color:var(--text-muted);">Packages (comma separated)</label>
-        <input class="input" id="deps-input" placeholder="e.g. node, wget, git" list="installed-packages-list" onkeydown="if(event.key==='Enter') handleGenerateGraph()" />
+        <input class="input" id="deps-input" placeholder="e.g. node, wget, git" list="installed-packages-list" onkeydown="handleGraphKeydown(event)" />
         <datalist id="installed-packages-list"></datalist>
       </div>
       <div>
@@ -594,7 +594,7 @@ function renderLogsPage() {
           ${
             log.error
               ? `
-            <button class="btn btn-secondary" onclick="showLogError('${escapeHtml(typeof log.error === 'string' ? log.error : JSON.stringify(log.error, Object.getOwnPropertyNames(log.error || {}), 2)).replace(/\n/g, '\\n')}')">
+            <button class="btn btn-secondary" data-error="${escapeHtml(escapeHtml(typeof log.error === 'string' ? log.error : JSON.stringify(log.error, Object.getOwnPropertyNames(log.error || {}), 2)))}" onclick="showLogErrorFrom(this)">
               View Error
             </button>
           `
@@ -703,31 +703,27 @@ async function renderSettings() {
     <div class="card" style="margin-top: 24px;">
       <h3 style="margin-bottom: 16px; color: var(--text-primary);">About</h3>
       <div style="display:flex; gap:16px; align-items:center;">
-        <img src="../../assets/icons/png/512x512.png" alt="13rew" style="width:64px; height:64px; object-fit:contain;"/>
+        <img src="assets/app-icon.png" alt="13rew" style="width:64px; height:64px; object-fit:contain;"/>
         <div style="color: var(--text-muted); font-size: 14px; line-height: 1.6;">
-          <strong style="color: var(--text-primary);">Brew Manager v0.1.0</strong><br>
+          <strong style="color: var(--text-primary);">13rew <span id="app-version"></span></strong><br>
           A modern, native-feeling GUI for Homebrew<br>
-          <br>
-          Built with Electron, designed for macOS
         </div>
       </div>
+      <div style="margin-top: 16px;" id="update-panel"></div>
       <div style="margin-top: 16px;">
-        <button class="btn btn-secondary" id="check-updates-btn">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="margin-right: 8px;">
-            <path d="M8 2v6m0 0l3-3m-3 3L5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-            <path d="M14 10v2a2 2 0 01-2 2H4a2 2 0 01-2-2v-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-          Check for Updates
-        </button>
+        <label style="display: flex; align-items: center; gap: 12px; cursor: pointer;">
+          <input type="checkbox" id="app-update-check" ${settings.appUpdateCheck !== false ? "checked" : ""}>
+          <span style="color: var(--text-primary);">Check for 13rew updates automatically</span>
+        </label>
       </div>
     </div>
 
     <div class="card" style="margin-top: 24px;">
       <h3 style="margin-bottom: 16px; color: var(--text-primary);">Support me</h3>
       <div style="display:flex; gap:16px; align-items:center;">
-        <img src="../../assets/bmc-brand-logo/bmc-brand-icon.svg" alt="Company Logo" style="width:64px; height:64px; object-fit:contain;"/>
+        <img src="assets/bmc-brand-icon.svg" alt="Company Logo" style="width:64px; height:64px; object-fit:contain;"/>
         <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
-          <a href="#" onclick="event.preventDefault(); window.open('https://buymeacoffee.com/ramesh.rajendran');" class="btn btn-primary">Buy Me a Coffee</a>
+          <a href="https://buymeacoffee.com/ramesh.rajendran" class="btn btn-primary">Buy Me a Coffee</a>
           <span style="color: var(--text-muted); font-size: 13px;">Support the project</span>
         </div>
       </div>
@@ -800,31 +796,19 @@ async function setupViewListeners(view) {
       });
     }
     
-    const checkUpdatesBtn = document.getElementById("check-updates-btn");
-    if (checkUpdatesBtn) {
-      checkUpdatesBtn.addEventListener("click", async () => {
-        checkUpdatesBtn.disabled = true;
-        checkUpdatesBtn.textContent = "Checking...";
-        
-        try {
-          await window.brewAPI.appUpdate.check();
-          window.app.showNotification("Update Check", "Checking for updates...", "info");
-        } catch (error) {
-          window.app.showNotification("Update Error", "Failed to check for updates", "error");
-        } finally {
-          setTimeout(() => {
-            checkUpdatesBtn.disabled = false;
-            checkUpdatesBtn.innerHTML = `
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="margin-right: 8px;">
-                <path d="M8 2v6m0 0l3-3m-3 3L5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                <path d="M14 10v2a2 2 0 01-2 2H4a2 2 0 01-2-2v-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              </svg>
-              Check for Updates
-            `;
-          }, 2000);
-        }
+    const appUpdateCheck = document.getElementById("app-update-check");
+    if (appUpdateCheck) {
+      appUpdateCheck.addEventListener("change", (e) => {
+        window.handleSettingChange("appUpdateCheck", e.target.checked);
       });
     }
+
+    // About: installed version + update panel (state lives in update-ui.js)
+    window.brewAPI.appInfo().then((info) => {
+      const v = document.getElementById("app-version");
+      if (v) v.textContent = `v${info.version}`;
+    }).catch(() => {});
+    window.updateUI.mount();
   }
 
   // install view uses inline `oninput` -> handleInstallSearch which debounces and calls handleSearch
@@ -953,7 +937,7 @@ window.handleLogsSearch = function (value) {
         ${
           log.error
             ? `
-          <button class="btn btn-secondary" onclick="showLogError('${escapeHtml(typeof log.error === 'string' ? log.error : JSON.stringify(log.error, Object.getOwnPropertyNames(log.error || {}), 2)).replace(/\n/g, '\\n')}')">
+          <button class="btn btn-secondary" data-error="${escapeHtml(escapeHtml(typeof log.error === 'string' ? log.error : JSON.stringify(log.error, Object.getOwnPropertyNames(log.error || {}), 2)))}" onclick="showLogErrorFrom(this)">
             View Error
           </button>
         `
